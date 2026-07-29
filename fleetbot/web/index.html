@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fleetbot — fleet control sheet</title>
+<meta name="description" content="Warehouse fleet control console: drive a multi-bot simulation and compare fleet-control algorithms.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<a class="skip" href="#sheet-panel">Skip to the floor plan</a>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">FLEETBOT</span>
+    <span class="brand-sub">warehouse fleet control</span>
+  </div>
+
+  <div class="setup">
+    <label class="field">
+      <span class="field-label">Floor</span>
+      <select id="layout"></select>
+    </label>
+    <label class="field">
+      <span class="field-label">Controller</span>
+      <select id="algorithm"></select>
+    </label>
+    <label class="field field-narrow">
+      <span class="field-label">Seed</span>
+      <input id="seed" type="number" min="0" max="999999" step="1" value="0" inputmode="numeric">
+    </label>
+  </div>
+
+  <div class="transport" role="group" aria-label="Playback">
+    <button id="step" type="button" class="btn">Step</button>
+    <button id="play" type="button" class="btn btn-primary" aria-pressed="false">Play</button>
+    <button id="ff" type="button" class="btn">+10 ticks</button>
+    <button id="reset" type="button" class="btn">Reset</button>
+  </div>
+
+  <!-- Not a live region, on purpose. app.js rewrites this text once per playback beat
+       (STEP_MS = 190ms) with the tick number inside it, and a polite region queues
+       rather than coalesces, so a screen reader falls a whole run behind and the user
+       hears nothing else until it catches up. #alert below is role="alert", but app.js
+       only ever routes errors and expiry notices there, so it does not cover the
+       ending either. The ending is the one beat worth announcing, so it gets the
+       region instead: both spans start outside the accessibility tree and style.css
+       reveals exactly one of them once #status's data-state names a terminal outcome,
+       which happens once per run. Revealing a node inside a region that is already
+       live is the well-supported half of the live-region contract; toggling the region
+       itself is not, which is why the region is not simply #status made conditional.
+       The tick counts and totals stay in #status, readable on demand. -->
+  <p id="status" class="status">Opening a session&hellip;</p>
+  <p class="outcome sr-only" role="status">
+    <span class="outcome-clear">The queue cleared. Run complete.</span>
+    <span class="outcome-cut">The run ended without clearing the queue. The status line has the detail.</span>
+  </p>
+</header>
+
+<div id="alert" class="alert" role="alert" hidden></div>
+
+<main class="workspace">
+  <section id="sheet-panel" class="panel sheet-panel" aria-label="Floor plan">
+    <div id="sheetWrap" class="sheet-wrap">
+      <canvas id="sheet"></canvas>
+    </div>
+    <ul id="key" class="key" aria-label="Floor plan key"></ul>
+  </section>
+
+  <aside class="rail">
+    <section class="panel">
+      <h2 class="panel-title">Telemetry</h2>
+      <div id="telemetry" class="readouts"></div>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Fleet</h2>
+      <ul id="fleet" class="fleet"></ul>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Controller settings</h2>
+      <p id="algorithmNote" class="note"></p>
+      <div id="params" class="params"></div>
+    </section>
+  </aside>
+
+  <section class="panel log-panel">
+    <h2 class="panel-title">
+      Dispatch log
+      <span id="logCount" class="panel-aside"></span>
+    </h2>
+    <!-- The tape is framed, not free: .log-wrap is what the workspace's second row
+         measures, so 200 log rows can no longer size the panel that is meant to bound
+         them. #logEmpty rides inside the frame so the placeholder stays under the
+         title instead of being pushed to the foot of the panel. -->
+    <div class="log-wrap">
+      <ol id="log" class="log" aria-label="Dispatch log, newest first"></ol>
+      <p id="logEmpty" class="empty">Nothing dispatched yet. Every pick, delivery, charge, blocked move and flat battery prints here as the fleet works &mdash; newest at the top.</p>
+    </div>
+  </section>
+</main>
+
+<section class="panel compare" aria-labelledby="compareTitle">
+  <div class="compare-head">
+    <div>
+      <h2 class="panel-title" id="compareTitle">Algorithm comparison</h2>
+      <p class="note">Every controller runs the same seeds on this floor, so the rows line up. Learners get their training on separate seeds. Takes a few seconds.</p>
+    </div>
+    <div class="compare-controls">
+      <label class="field field-narrow">
+        <span class="field-label">Seeds</span>
+        <select id="benchSeeds">
+          <option value="3">3</option>
+          <option value="5" selected>5</option>
+          <option value="10">10</option>
+        </select>
+      </label>
+      <label class="field field-narrow">
+        <span class="field-label">Train learners</span>
+        <select id="benchTrain">
+          <!-- Capped at 60 episodes: the server refuses any request over
+               MAX_WORK_TICKS (60000 episode-ticks), and evaluation alone spends
+               max_ticks * controllers * seeds, which is 24000 at ten seeds on the
+               default spec. The 150 and 300 that used to sit here were 400s dressed
+               up as settings; 60 is the largest warm-up that still fits at every
+               seed count. -->
+          <option value="0" selected>Skip</option>
+          <option value="20">20 episodes</option>
+          <option value="40">40 episodes</option>
+          <option value="60">60 episodes</option>
+        </select>
+      </label>
+      <button id="bench" type="button" class="btn btn-primary">Run comparison</button>
+    </div>
+  </div>
+
+  <p id="benchNote" class="empty">No comparison run yet. Press &ldquo;Run comparison&rdquo; to race every controller on this floor and chart how fast each one clears the queue.</p>
+
+  <div id="benchBody" class="compare-body" hidden>
+    <div class="table-wrap">
+      <table id="benchTable" class="bench">
+        <caption class="sr-only">Mean results per controller, sortable by column</caption>
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <figure class="curve-figure">
+      <figcaption class="curve-title">Deliveries over time <span class="panel-aside">mean across seeds</span></figcaption>
+      <div id="curveWrap" class="curve-wrap"><canvas id="curve"></canvas></div>
+      <ul id="legend" class="legend"></ul>
+    </figure>
+  </div>
+</section>
+
+<footer class="footer">
+  <span>Space plays or pauses &middot; Right arrow steps once &middot; R resets</span>
+  <span id="specNote"></span>
+</footer>
+
+<noscript>
+  <p class="alert">This console drives the simulator from the browser, so it needs JavaScript enabled.</p>
+</noscript>
+
+<script type="module" src="/assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1177 @@
+/* Cyanotype engineering sheet: prussian ground, chalk hairlines, hazard-yellow fleet.
+   Every colour below is one of the eight tokens or a mix of two of them. */
+
+:root {
+  --ink: #07203d;
+  --sheet: #0d3059;
+  --panel: #103a68;
+  --chalk: #dce9f5;
+  --chalk-dim: #7b9dc4;
+  --hazard: #ffc94a;
+  --signal: #ff7a4d;
+  --charge: #4fd1b0;
+
+  /* Hairline rules and washes, all derived from the tokens. */
+  --rule: color-mix(in srgb, var(--chalk-dim) 34%, transparent);
+  --rule-soft: color-mix(in srgb, var(--chalk-dim) 16%, transparent);
+  --wash: color-mix(in srgb, var(--chalk) 6%, transparent);
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  --sans: "Saira Condensed", "Oswald", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+/* `hidden` must beat the layout `display` values set further down. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  min-height: 100vh;
+  padding: var(--s3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  background:
+    linear-gradient(to bottom, color-mix(in srgb, var(--sheet) 30%, var(--ink)), var(--ink) 70%);
+  color: var(--chalk);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: var(--s3);
+  top: -3rem;
+  z-index: 20;
+  padding: var(--s2) var(--s3);
+  background: var(--hazard);
+  color: var(--ink);
+  font-family: var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  text-decoration: none;
+  transition: top 160ms var(--ease);
+}
+
+.skip:focus {
+  top: var(--s3);
+}
+
+/* -- shared shells ---------------------------------------------------------- */
+
+.panel {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  padding: var(--s3) var(--s4) var(--s4);
+  min-width: 0;
+}
+
+.panel-title {
+  margin: 0 0 var(--s3);
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: var(--chalk);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.panel-aside {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: var(--chalk-dim);
+  text-transform: none;
+}
+
+.note {
+  margin: 0 0 var(--s3);
+  color: var(--chalk-dim);
+  font-size: 11.5px;
+  line-height: 1.55;
+  max-width: 62ch;
+}
+
+.empty {
+  margin: 0;
+  padding: var(--s3);
+  border: 1px dashed var(--rule);
+  color: var(--chalk-dim);
+  font-size: 11.5px;
+  line-height: 1.6;
+  max-width: 74ch;
+}
+
+/* -- top bar ---------------------------------------------------------------- */
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s4);
+  padding: var(--s3) var(--s4);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  /* The sheet edge: a doubled rule along the top, like a drawing border. */
+  box-shadow: inset 0 3px 0 -2px var(--rule);
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  margin-right: auto;
+}
+
+.brand-mark {
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: 0.22em;
+  color: var(--chalk);
+}
+
+.brand-sub {
+  font-family: var(--sans);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.24em;
+  color: var(--chalk-dim);
+  margin-top: 3px;
+}
+
+.setup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.field-label {
+  font-family: var(--sans);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: var(--chalk-dim);
+}
+
+/* The base control rule below sets `min-width: 12ch`, and used width is
+   max(min-width, width), so a bare `width` here never landed at all — the same
+   `min-width: 0` that `.stepper input` and `.train-row input` remember was simply
+   missing. Both widths below are sized to real content rather than to a round
+   figure: box-sizing is border-box, so the control's own side padding and borders
+   are spent out of the declared width. */
+.field-narrow select,
+.field-narrow input {
+  min-width: 0;
+}
+
+/* Seed carries at most six digits, plus 8px of padding a side and two hairlines. */
+.field-narrow input {
+  width: calc(6ch + 18px);
+}
+
+/* A <select> clips its selected option dead, with no ellipsis, so it has to fit the
+   longest one: #benchTrain's "60 episodes" is eleven mono characters, and at 6.5ch
+   it showed "60 epi". `auto` makes the UA measure the widest option plus the 24px
+   arrow gutter — still narrow for #benchSeeds ("3"/"5"/"10"), wide enough here. */
+.field-narrow select {
+  width: auto;
+}
+
+select,
+input[type="number"] {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--chalk);
+  background: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  padding: 6px var(--s2);
+  min-width: 12ch;
+  appearance: none;
+}
+
+select {
+  padding-right: var(--s5);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--chalk-dim) 50%),
+    linear-gradient(135deg, var(--chalk-dim) 50%, transparent 50%);
+  background-position: right 14px center, right 9px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+select:hover,
+input[type="number"]:hover {
+  border-color: var(--chalk-dim);
+}
+
+.transport {
+  display: flex;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+
+.btn {
+  font-family: var(--sans);
+  font-weight: 500;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--chalk);
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  padding: 7px var(--s4);
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--chalk-dim);
+  background: color-mix(in srgb, var(--panel) 70%, var(--chalk));
+}
+
+.btn-primary {
+  background: var(--hazard);
+  border-color: var(--hazard);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--hazard) 82%, var(--chalk));
+  border-color: color-mix(in srgb, var(--hazard) 82%, var(--chalk));
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--hazard);
+  color: var(--hazard);
+}
+
+/* Secondary action: the same sans caps as `.btn`, but drawn rather than filled, so
+   Train reads as subordinate to the hazard-yellow primaries. Without this rule the
+   class app.js puts on the Train button matched nothing and the button fell back to
+   UA chrome — light grey, system font — inside a prussian panel. Focus is left to
+   the global `:focus-visible` ring below; adding a second one here would fight it. */
+.ghost {
+  font-family: var(--sans);
+  font-weight: 500;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--chalk-dim);
+  background: transparent;
+  border: 1px solid var(--rule);
+  padding: 6px var(--s3);
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.ghost:hover:not(:disabled) {
+  color: var(--chalk);
+  border-color: var(--chalk-dim);
+  background: var(--wash);
+}
+
+.ghost:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--hazard);
+  outline-offset: 2px;
+}
+
+.status {
+  flex: 0 0 100%;
+  margin: 0;
+  padding-top: var(--s2);
+  border-top: 1px solid var(--rule-soft);
+  font-size: 11.5px;
+  color: var(--chalk-dim);
+  letter-spacing: 0.02em;
+}
+
+.status[data-state="win"] {
+  color: var(--charge);
+}
+
+.status[data-state="truncated"] {
+  color: var(--signal);
+}
+
+.status[data-state="running"] {
+  color: var(--hazard);
+}
+
+/* The terminal announcement, paired with the markup note in index.html. Both spans
+   ship display:none so they are outside the accessibility tree, and #status's
+   data-state — the only attribute app.js writes that distinguishes an ending from a
+   playback beat — reveals one of them. `truncated` covers both losing endings, so
+   its wording has to hold for a timeout and for a stall alike. */
+.outcome > span {
+  display: none;
+}
+
+#status[data-state="win"] ~ .outcome .outcome-clear,
+#status[data-state="truncated"] ~ .outcome .outcome-cut {
+  display: inline;
+}
+
+.alert {
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--signal);
+  background: color-mix(in srgb, var(--signal) 12%, var(--sheet));
+  color: var(--chalk);
+  font-size: 12px;
+}
+
+/* -- workspace -------------------------------------------------------------- */
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  /* The plan is capped so it keeps a drawing's proportions. Row 2 stays `auto` on
+     purpose: the rail spans both rows, so the rail's own height is what hands the
+     log whatever is left over and nothing strands a void. That only works while the
+     tape cannot push back, and it used to push hard — an `auto` maximum resolves to
+     max-content, a scroll container still reports its whole content height, so
+     `.log` sized this track to all 200 of its rows (~4200px) and dragged the
+     spanning rail out into the empty slab this comment once claimed to prevent.
+     `.log-wrap` is what makes the claim true: it frames the tape out of flow, so
+     the panel bounds the tape instead of the tape sizing the panel. */
+  grid-template-rows: minmax(320px, 58vh) minmax(140px, auto);
+  gap: var(--s3);
+  align-items: stretch;
+}
+
+.sheet-panel {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s3);
+  min-height: 0;
+}
+
+.sheet-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  /* A floor only; SheetView draws to whatever height it is given. It has to bend
+     with the viewport because row 1 above is hard-capped at 58vh: a flat 300px
+     floor plus the panel's padding, gap and key needs ~366px, so under ~630px of
+     viewport height the key spilled straight through the panel border. */
+  min-height: min(300px, 40vh);
+}
+
+#sheet {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rail {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+
+.log-panel {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* -- floor plan key --------------------------------------------------------- */
+
+.key {
+  list-style: none;
+  margin: 0;
+  padding: var(--s2) 0 0;
+  border-top: 1px solid var(--rule-soft);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+}
+
+.key li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--chalk-dim);
+}
+
+.key canvas {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+/* -- telemetry -------------------------------------------------------------- */
+
+.readouts {
+  display: grid;
+  /* Two columns exactly fits the ten non-tick readouts: no ragged final row. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--rule-soft);
+  border: 1px solid var(--rule-soft);
+}
+
+.readout {
+  background: var(--sheet);
+  padding: 7px var(--s2) 8px;
+  min-width: 0;
+}
+
+.readout dt {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--chalk-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.readout dd {
+  margin: 2px 0 0;
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--chalk);
+}
+
+.readout dd .unit {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--chalk-dim);
+  margin-left: 5px;
+}
+
+.readout--wide {
+  grid-column: 1 / -1;
+}
+
+.readout[data-tone="good"] dd {
+  color: var(--charge);
+}
+
+.readout[data-tone="warn"] dd {
+  color: var(--signal);
+}
+
+/* -- fleet ------------------------------------------------------------------ */
+
+.fleet {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fleet li {
+  display: grid;
+  grid-template-columns: 3.5ch minmax(44px, 82px) auto;
+  align-items: center;
+  gap: var(--s2);
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet li:last-child {
+  border-bottom: 0;
+}
+
+.bot-id {
+  color: var(--chalk-dim);
+}
+
+.bot-bar {
+  position: relative;
+  height: 6px;
+  background: var(--ink);
+  border: 1px solid var(--rule-soft);
+  overflow: hidden;
+}
+
+.bot-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: block;
+  background: var(--charge);
+  width: var(--fill, 0%);
+}
+
+.bot-bar[data-level="mid"] i {
+  background: var(--hazard);
+}
+
+.bot-bar[data-level="low"] i {
+  background: var(--signal);
+}
+
+.bot-load {
+  color: var(--chalk-dim);
+  white-space: nowrap;
+}
+
+.bot-load[data-carrying="yes"] {
+  color: var(--hazard);
+}
+
+.fleet li[data-stranded="yes"] {
+  color: var(--signal);
+}
+
+.fleet li[data-stranded="yes"] .bot-load {
+  color: var(--signal);
+}
+
+/* -- parameters ------------------------------------------------------------- */
+
+.params {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.param {
+  display: grid;
+  gap: 5px;
+}
+
+.param-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+.param-label {
+  font-family: var(--sans);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--chalk);
+}
+
+.param-value {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--hazard);
+}
+
+.param-help {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--chalk-dim);
+}
+
+input[type="range"] {
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--rule);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 2px;
+  background: var(--rule);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 4px;
+  height: 16px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 0;
+  background: var(--hazard);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 4px;
+  height: 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--hazard);
+}
+
+.stepper {
+  display: flex;
+  gap: 0;
+  align-items: stretch;
+}
+
+.stepper button {
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1;
+  width: 28px;
+  color: var(--chalk);
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  cursor: pointer;
+}
+
+.stepper button:hover {
+  border-color: var(--chalk-dim);
+}
+
+.stepper input {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  border-left: 0;
+  border-right: 0;
+}
+
+/* Training sits below the knobs and reads as a distinct action, not a setting. */
+.param-train {
+  margin-top: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px dashed var(--rule);
+}
+
+.train-row {
+  display: flex;
+  gap: var(--s2);
+  align-items: stretch;
+}
+
+.train-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+}
+
+.train-row button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--chalk-dim);
+}
+
+.switch input {
+  appearance: none;
+  width: 34px;
+  height: 16px;
+  margin: 0;
+  background: var(--ink);
+  border: 1px solid var(--rule);
+  position: relative;
+  cursor: pointer;
+}
+
+.switch input::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  background: var(--chalk-dim);
+  transition: transform 140ms var(--ease), background 140ms var(--ease);
+}
+
+.switch input:checked {
+  border-color: var(--hazard);
+}
+
+.switch input:checked::after {
+  background: var(--hazard);
+  transform: translateX(18px);
+}
+
+/* -- dispatch log ----------------------------------------------------------- */
+
+/* The frame is what the grid measures, never the tape. `.log` is a scroll container,
+   and a scroll container still contributes its full content height to max-content,
+   so in flow it sized the workspace's second row instead of being sized by it and
+   `overflow-y` had nothing to scroll against. Out of flow it contributes nothing:
+   the frame takes the leftover height the rail defines, and the tape scrolls inside
+   it. #logEmpty stays in flow in the frame so the placeholder keeps sitting just
+   under the title rather than being pushed to the foot of the panel. */
+.log-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.log {
+  position: absolute;
+  inset: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 96ch;
+  overflow-y: auto;
+  scrollbar-color: var(--chalk-dim) var(--ink);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.log:empty {
+  display: none;
+}
+
+.log li {
+  display: grid;
+  grid-template-columns: 6ch 9ch 4ch 5ch 8ch minmax(0, 1fr);
+  gap: var(--s2);
+  padding: 3px var(--s2) 3px 0;
+  border-bottom: 1px solid var(--rule-soft);
+  color: var(--chalk);
+  white-space: nowrap;
+}
+
+.log .lt {
+  color: var(--chalk-dim);
+}
+
+.log .lk {
+  font-family: var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 11px;
+}
+
+.log .ld {
+  color: var(--chalk-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log li[data-kind="delivered"] .lk {
+  color: var(--charge);
+}
+
+.log li[data-kind="charged"] .lk {
+  color: var(--charge);
+}
+
+.log li[data-kind="stranded"] .lk,
+.log li[data-kind="lost"] .lk,
+.log li[data-kind="rejected"] .lk {
+  color: var(--signal);
+}
+
+.log li[data-kind="yielded"] .lk,
+.log li[data-kind="blocked"] .lk,
+.log li[data-kind="spawned"] .lk {
+  color: var(--chalk-dim);
+}
+
+.log li[data-kind="picked"] .lk {
+  color: var(--hazard);
+}
+
+/* -- comparison ------------------------------------------------------------- */
+
+.compare {
+  padding: var(--s4) var(--s5) var(--s5);
+}
+
+.compare-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s4);
+}
+
+.compare-head .panel-title {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: var(--s1);
+}
+
+.compare-controls {
+  display: flex;
+  /* Two 12ch-floored selects plus "Run comparison" need ~340px; a 320px viewport
+     offers ~275px. Unwrapped they pushed the document into a horizontal scroll,
+     since neither .compare nor the narrow query sets overflow. */
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3);
+}
+
+.compare-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: var(--s5);
+  margin-top: var(--s4);
+}
+
+.table-wrap {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.bench {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench th {
+  padding: 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bench th:first-child {
+  text-align: left;
+}
+
+.bench th button {
+  font-family: var(--sans);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--chalk-dim);
+  background: none;
+  border: 0;
+  padding: var(--s2) 6px;
+  width: 100%;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.bench th button:hover {
+  color: var(--chalk);
+}
+
+.bench th[aria-sort] button {
+  color: var(--hazard);
+}
+
+.bench td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--rule-soft);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bench td:first-child {
+  text-align: left;
+  white-space: normal;
+}
+
+.bench tbody tr:hover td {
+  background: var(--panel);
+}
+
+.bench .swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+.bench .cell-bar {
+  position: relative;
+  min-width: 84px;
+}
+
+.bench .cell-bar .bar {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 2px;
+  height: 3px;
+  background: var(--rule-soft);
+}
+
+.bench .cell-bar .bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill, 0%);
+  background: var(--hazard);
+}
+
+.curve-figure {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.curve-title {
+  font-family: var(--sans);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--chalk);
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.curve-wrap {
+  position: relative;
+  height: 262px;
+  min-width: 0;
+}
+
+#curve {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--chalk-dim);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend .swatch {
+  width: 14px;
+  height: 3px;
+}
+
+.legend b {
+  font-weight: 500;
+  color: var(--chalk);
+}
+
+/* -- footer ----------------------------------------------------------------- */
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: 0 var(--s2);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--chalk-dim);
+}
+
+/* -- narrow windows: the rail stacks under the sheet ------------------------ */
+
+@media (max-width: 1080px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .sheet-panel,
+  .rail,
+  .log-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .rail {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    align-items: start;
+  }
+
+  /* Stacked, there is no row track to hand the frame a height, so state one. (The
+     desktop path is bounded too, by that row track plus the out-of-flow tape — this
+     comment used to claim the panel bounded the tape only when stacked, which read
+     as though the desktop path was safe. It was not; it was the broken one.) */
+  .log-wrap {
+    flex: 0 0 auto;
+    height: 260px;
+  }
+
+  .compare-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 620px) {
+  body {
+    padding: var(--s2);
+    gap: var(--s2);
+  }
+
+  .topbar {
+    padding: var(--s3);
+    gap: var(--s3);
+  }
+
+  .brand {
+    margin-right: 0;
+    flex: 1 1 100%;
+  }
+
+  .brand-mark {
+    font-size: 21px;
+  }
+
+  .setup {
+    flex: 1 1 100%;
+    gap: var(--s2);
+  }
+
+  .setup .field {
+    flex: 1 1 42%;
+  }
+
+  .setup select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .field-narrow {
+    flex: 0 0 auto;
+  }
+
+  .transport {
+    flex: 1 1 100%;
+    gap: 6px;
+  }
+
+  .transport .btn {
+    flex: 1 1 auto;
+    padding: 8px var(--s2);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+  }
+
+  .panel {
+    padding: var(--s3);
+  }
+
+  .compare {
+    padding: var(--s3);
+  }
+
+  .sheet-wrap {
+    /* A floor only; SheetView sets the exact height the plan needs. */
+    min-height: 260px;
+  }
+
+  .readout dd {
+    font-size: 15px;
+  }
+
+  .log li {
+    grid-template-columns: 5ch 8ch 3.5ch 4.5ch minmax(0, 1fr);
+  }
+
+  .log li .la {
+    display: none;
+  }
+
+  .curve-wrap {
+    height: 220px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
