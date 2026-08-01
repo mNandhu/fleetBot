@@ -201,7 +201,7 @@ body {
 
 /* The base control rule below sets `min-width: 12ch`, and used width is
    max(min-width, width), so a bare `width` here never landed at all — the same
-   `min-width: 0` that `.stepper input` and `.train-row input` remember was simply
+   `min-width: 0` that `.stepper input` remembers was simply
    missing. Both widths below are sized to real content rather than to a round
    figure: box-sizing is border-box, so the control's own side padding and borders
    are spent out of the declared width. */
@@ -327,6 +327,47 @@ input[type="number"]:hover {
 .ghost:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* The model-state chip: a readout that happens to be a button. It is sized to sit on
+   the same baseline as the selects beside it, so the setup row still reads as one
+   band of controls. Disabled is the fixed-policy case — there is nowhere for it to
+   take you — and it deliberately keeps full contrast rather than dimming like `.btn`,
+   because it is telling you something either way. */
+.chip {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  padding: 6px var(--s3);
+  background: var(--ink);
+  border: 1px solid var(--rule);
+  color: var(--chalk-dim);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.chip:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+.chip:disabled {
+  cursor: default;
+}
+
+.chip[data-state="untrained"] {
+  color: var(--signal);
+  border-color: color-mix(in srgb, var(--signal) 55%, transparent);
+}
+
+.chip[data-state="trained"] {
+  color: var(--charge);
+  border-color: color-mix(in srgb, var(--charge) 55%, transparent);
+}
+
+.chip[data-state="busy"] {
+  color: var(--hazard);
+  border-color: color-mix(in srgb, var(--hazard) 55%, transparent);
 }
 
 :focus-visible {
@@ -703,30 +744,6 @@ input[type="range"]::-moz-range-thumb {
   border-right: 0;
 }
 
-/* Training sits below the knobs and reads as a distinct action, not a setting. */
-.param-train {
-  margin-top: var(--s3);
-  padding-top: var(--s3);
-  border-top: 1px dashed var(--rule);
-}
-
-.train-row {
-  display: flex;
-  gap: var(--s2);
-  align-items: stretch;
-}
-
-.train-row input {
-  flex: 1 1 auto;
-  min-width: 0;
-  text-align: center;
-}
-
-.train-row button {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
 .switch {
   display: flex;
   align-items: center;
@@ -848,6 +865,44 @@ input[type="range"]::-moz-range-thumb {
 
 .log li[data-kind="picked"] .lk {
   color: var(--hazard);
+}
+
+/* -- training --------------------------------------------------------------- */
+
+/* Same shell as the comparison panel below, because it is the same kind of thing:
+   a controls row, a note that reports what happened, and charts under it. */
+.training {
+  padding: var(--s4) var(--s5) var(--s5);
+}
+
+.training-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s4);
+}
+
+.training-head .panel-title {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: var(--s1);
+}
+
+.training-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3);
+}
+
+/* Episode counts run to three digits; the ceiling is 600. */
+.training-controls input {
+  width: calc(4ch + 18px);
+}
+
+#trainNote {
+  margin-bottom: var(--s4);
 }
 
 /* -- live run trends -------------------------------------------------------- */

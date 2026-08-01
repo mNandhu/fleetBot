@@ -157,6 +157,12 @@ const S = {
   // Episodes of learning the live agent has accumulated. A new session builds a
   // fresh agent, so this resets with it.
   trained: 0,
+  // One point per training episode, in order, across every Train press this
+  // session. Cleared alongside `trained`, for the same reason.
+  trainCurve: [],
+  // A training request is in flight. Distinct from `busy`: it is what the model
+  // chip reports, and it outlives no session change.
+  training: false,
   // Bumped by anything that replaces the world; see the request sequencing note.
   epoch: 0,
   // The server's synchronous work ceiling in episode-ticks, from /api/meta.
@@ -925,9 +931,22 @@ function niceMax(value) {
  *  a count axis reads 0/15/30 rather than 0.0/15.0/30.0. */
 function axisLabel(value, step) {
   if (Number.isInteger(value)) return String(value);
-  if (step >= 1) return value.toFixed(1);
-  if (step >= 0.1) return value.toFixed(2);
-  if (step >= 0.01) return value.toFixed(3);
+  // Decimals the step actually needs, not the bucket its magnitude falls in.
+  // Bucketing was still the bug it was written to fix: a peak of 3 gives yMax 5
+  // and a step of 1.25, which took the `step >= 1` branch and printed "1.3" on a
+  // gridline drawn at 1.25. Every yMax whose quarter crosses a decade boundary
+  // hit it -- 5, 7, 9, 25 and every 2.5 x 10^n.
+  // Four is not arbitrary: a throughput peak of 0.03 gives a 0.0125 step, and the
+  // Throughput chart lives in exactly that range -- twelve packages over a
+  // six-hundred tick limit is 0.02 per tick.
+  for (let digits = 1; digits < 5; digits += 1) {
+    const scale = 10 ** digits;
+    // Trailing zeros dropped: the step fixes how much precision a label may need,
+    // not how much this particular one uses, so a 0.0125 step still prints "0.025".
+    if (Math.abs(step * scale - Math.round(step * scale)) < 1e-9) {
+      return String(Number(value.toFixed(digits)));
+    }
+  }
   return value.toFixed(4);
 }
 
@@ -985,10 +1004,16 @@ const TRENDS = [
 ];
 
 class TrendChart {
-  /** One small time series over the live episode, in the CurveChart idiom.
+  /** One small series, in the CurveChart idiom.
    *
-   *  Builds its own figure so a new chart is a TRENDS entry and nothing else --
-   *  no markup to keep in step with the spec. */
+   *  Builds its own figure so a new chart is a spec entry and nothing else -- no
+   *  markup to keep in step with the spec.
+   *
+   *  The x axis is a spec field rather than a hardcoded tick, because the training
+   *  charts plot the same shape against an episode index. So is where the axis top
+   *  comes from: a live trend has to read it from S.peaks (see the note in
+   *  render()), while a training curve is never decimated and can honestly take it
+   *  from the buffer it is drawing. */
   constructor(spec, host) {
     this.spec = spec;
     this.samples = [];
@@ -1038,8 +1063,17 @@ class TrendChart {
     this.render();
   }
 
+  /** Highest value this series has reached, from wherever the spec says to look. */
+  peakOf(key) {
+    if (this.spec.peaks !== "buffer") return S.peaks[key] || 0;
+    let peak = 0;
+    for (const sample of this.samples) if (sample[key] > peak) peak = sample[key];
+    return peak;
+  }
+
   render() {
     const spec = this.spec;
+    const xKey = spec.xKey || "tick";
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(160, Math.round(this.wrap.clientWidth));
     const h = Math.max(120, Math.round(this.wrap.clientHeight));
@@ -1058,8 +1092,19 @@ class TrendChart {
     const samples = this.samples;
     const latest = samples[samples.length - 1];
     const digits = spec.digits ?? 0;
+    // The latest *reported* value, not the latest sample: a series with gaps ends
+    // on one as often as not, and a readout that blanks out because this episode
+    // delivered nothing is less use than the last number there was.
     this.values.forEach((node, index) => {
-      node.textContent = latest ? fixed(latest[spec.series[index].key], digits) : "—";
+      const key = spec.series[index].key;
+      let value = NaN;
+      for (let i = samples.length - 1; i >= 0; i -= 1) {
+        if (Number.isFinite(samples[i][key])) {
+          value = samples[i][key];
+          break;
+        }
+      }
+      node.textContent = Number.isFinite(value) ? fixed(value, digits) : "—";
     });
     // One sample is a position, not a trend. Leave the frame empty rather than
     // draw a dot the eye reads as a flat line at zero.
@@ -1068,13 +1113,13 @@ class TrendChart {
     const pad = { l: 40, r: 10, t: 10, b: 20 };
     const pw = w - pad.l - pad.r;
     const ph = h - pad.t - pad.b;
-    const maxTick = Math.max(1, latest.tick);
-    // The peak comes from S.peaks, not from the buffer: decimate() can drop the
-    // sample that held it, and `pending` and the recent rate both fall as well as
-    // rise, so a peak read off the buffer would let the axis top shrink mid-run
-    // and the curve jump upward under it without a number having changed.
+    const maxTick = Math.max(1, latest[xKey]);
+    // For a live trend the peak comes from S.peaks, not from the buffer: decimate()
+    // can drop the sample that held it, and `pending` and the recent rate both fall
+    // as well as rise, so a peak read off the buffer would let the axis top shrink
+    // mid-run and the curve jump upward under it without a number having changed.
     let peak = 0;
-    for (const series of spec.series) peak = Math.max(peak, S.peaks[series.key] || 0);
+    for (const series of spec.series) peak = Math.max(peak, this.peakOf(series.key));
     const yMax = spec.yMax ?? niceMax(peak);
     const xOf = (tick) => pad.l + (tick / maxTick) * pw;
     const yOf = (value) => pad.t + ph - (Math.min(value, yMax) / yMax) * ph;
@@ -1111,7 +1156,7 @@ class TrendChart {
     ctx.font = '9px "Saira Condensed", "Arial Narrow", sans-serif';
     ctx.textAlign = "right";
     ctx.textBaseline = "top";
-    ctx.fillText(letterspace("TICK"), w - pad.r, pad.t + ph + 5);
+    ctx.fillText(letterspace(spec.xAxis || "TICK"), w - pad.r, pad.t + ph + 5);
     ctx.save();
     ctx.translate(11, pad.t + ph / 2);
     ctx.rotate(-Math.PI / 2);
@@ -1121,16 +1166,34 @@ class TrendChart {
     ctx.restore();
 
     // Dashes as well as colour, so the series stay separable without it.
+    //
+    // A non-finite value is a gap, not a zero, and the line breaks across it: an
+    // episode that delivered nothing has no mean latency to report, and drawing
+    // that as 0 would say the packages arrived instantly. A run of them leaves
+    // isolated points, which a polyline cannot show at all, so those get a dot.
     spec.series.forEach((series, index) => {
       ctx.strokeStyle = solid(series.color);
+      ctx.fillStyle = solid(series.color);
       ctx.lineWidth = 1.4;
       ctx.setLineDash(index === 0 ? [] : [6, 3 + index]);
       ctx.beginPath();
+      let open = false;
       samples.forEach((sample, i) => {
-        const x = xOf(sample.tick);
-        const y = yOf(sample[series.key]);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        const value = sample[series.key];
+        if (!Number.isFinite(value)) {
+          open = false;
+          return;
+        }
+        const x = xOf(sample[xKey]);
+        const y = yOf(value);
+        if (open) {
+          ctx.lineTo(x, y);
+        } else {
+          ctx.moveTo(x, y);
+          const next = samples[i + 1];
+          if (!next || !Number.isFinite(next[series.key])) ctx.fillRect(x - 0.9, y - 0.9, 1.8, 1.8);
+        }
+        open = true;
       });
       ctx.stroke();
       ctx.setLineDash([]);
@@ -1251,6 +1314,143 @@ function renderTrends() {
     for (const chart of trendCharts) chart.setSamples(S.history);
     if (revealed) requestAnimationFrame(() => renderTrends());
   });
+}
+
+// -- training -----------------------------------------------------------------
+// The train endpoint has always answered with a per-episode delivery curve and a
+// per-episode latency curve; the console used to average their first and last
+// fifth into one sentence and drop the rest. These are the same numbers, plotted.
+
+const TRAIN_SMOOTH = 10; // episodes behind the trailing mean
+
+const TRAINING = [
+  {
+    title: "Learning curve",
+    aside: "deliveries per episode",
+    axis: "DELIVERED",
+    xKey: "episode",
+    xAxis: "EPISODE",
+    peaks: "buffer",
+    digits: 1,
+    series: [
+      { key: "smooth", label: `Mean of ${TRAIN_SMOOTH}`, color: P.charge },
+      { key: "delivered", label: "Episode", color: P.chalkDim },
+    ],
+  },
+  {
+    title: "Delivery latency",
+    aside: "ticks per package",
+    axis: "TICKS",
+    xKey: "episode",
+    xAxis: "EPISODE",
+    peaks: "buffer",
+    digits: 1,
+    series: [{ key: "latency", label: "Mean latency", color: P.hazard }],
+  },
+];
+
+const trainCharts = [];
+
+function buildTrainCharts() {
+  const host = $("trainGrid");
+  host.replaceChildren();
+  trainCharts.length = 0;
+  for (const spec of TRAINING) trainCharts.push(new TrendChart(spec, host));
+}
+
+/** Append one training run's episodes to the session's curve.
+ *
+ *  Appended rather than replaced: a second Train press continues the same policy,
+ *  so it continues the same curve, and the episode axis keeps counting. The
+ *  trailing mean is recomputed over the whole buffer because the join is exactly
+ *  where a per-run mean would lie -- the first episode of run two is ten episodes
+ *  of learning in, not one. */
+function appendTrainCurve(curve, latency) {
+  const base = S.trainCurve.length;
+  curve.forEach((delivered, index) => {
+    const ticks = latency[index];
+    S.trainCurve.push({
+      episode: base + index + 1,
+      delivered,
+      smooth: 0,
+      // The server reports 0.0 for an episode that delivered nothing, which is an
+      // absence rather than a measurement; null is what the chart reads as a gap.
+      latency: Number.isFinite(ticks) && ticks > 0 ? ticks : null,
+    });
+  });
+  let sum = 0;
+  S.trainCurve.forEach((point, index) => {
+    sum += point.delivered;
+    if (index >= TRAIN_SMOOTH) sum -= S.trainCurve[index - TRAIN_SMOOTH].delivered;
+    point.smooth = sum / Math.min(index + 1, TRAIN_SMOOTH);
+  });
+}
+
+/** Same reveal-then-measure dance as renderTrends: a hidden box has no width. */
+function renderTrainCurves() {
+  // The dashed frame says "placeholder". Once there is a report to read, the note
+  // is a report and should stop being drawn as a hole waiting to be filled.
+  $("trainNote").className = S.trainCurve.length ? "note" : "empty";
+  const ready = S.trainCurve.length >= 2;
+  const grid = $("trainGrid");
+  const revealed = ready && grid.hidden;
+  grid.hidden = !ready;
+  if (!ready) return;
+  for (const chart of trainCharts) chart.setSamples(S.trainCurve);
+  if (revealed) requestAnimationFrame(() => renderTrainCurves());
+}
+
+/** The model chip in the setup row, and the training panel it points at.
+ *
+ *  Four states, and the fixed-policy one matters most: three of the four shipped
+ *  controllers never learn, so "is this trained?" has no answer for them and the
+ *  chip has to say so rather than stay blank. */
+function renderModelState() {
+  const entry = algorithmEntry();
+  const chip = $("modelState");
+  const trainable = Boolean(entry && entry.trainable);
+  chip.disabled = !trainable;
+  if (!trainable) {
+    chip.dataset.state = "fixed";
+    chip.textContent = "fixed policy";
+    chip.title = "This controller does not learn. It behaves the same on every run.";
+    return;
+  }
+  if (S.training) {
+    chip.dataset.state = "busy";
+    chip.textContent = "training…";
+    chip.title = "Learning episodes are running.";
+    return;
+  }
+  if (S.trained) {
+    chip.dataset.state = "trained";
+    chip.textContent = `trained · ${S.trained} ep`;
+    chip.title = `${S.trained} learning episodes on this policy. Press Play to watch it.`;
+    return;
+  }
+  chip.dataset.state = "untrained";
+  chip.textContent = "untrained";
+  chip.title = "This controller learns but has not been trained yet, so it moves at random.";
+}
+
+/** Show the training panel for a learner, hide it for everyone else. */
+function renderTraining() {
+  const entry = algorithmEntry();
+  const trainable = Boolean(entry && entry.trainable);
+  $("training").hidden = !trainable;
+  renderModelState();
+  if (!trainable) return;
+  setText("trainChip", S.trained ? `${S.trained} episodes so far` : "untrained");
+  // Clamp rather than overwrite: the ceiling moves with the spec's max_ticks, and
+  // a number the operator typed is theirs until it stops fitting the budget.
+  const ceiling = trainCeiling();
+  const field = $("trainEpisodes");
+  const typed = Math.round(Number(field.value));
+  field.max = String(ceiling);
+  field.value = String(
+    Number.isFinite(typed) && typed > 0 ? Math.min(typed, ceiling) : Math.min(120, ceiling),
+  );
+  renderTrainCurves();
 }
 
 // -- readouts -----------------------------------------------------------------
@@ -1456,56 +1656,20 @@ function renderParams() {
     empty.textContent = "This controller has nothing to tune \u2014 it behaves the same on every run.";
     host.append(empty);
   }
-  if (entry.trainable) host.append(trainControl());
+  // Training used to be appended here, under the knobs. It is an action rather
+  // than a setting, it is the difference between a learner delivering nothing and
+  // working, and in a 336px rail it sat below the fold: it lives in its own panel
+  // now, and renderTraining() shows that panel exactly when the controller learns.
+  renderTraining();
 }
 
 // A learner starts from nothing and delivers nothing, which looks like a broken
-// controller rather than an untrained one. This is the control that makes the
-// difference visible: it trains this session's own agent, then rewinds so the
-// trained policy can be watched on the same floor.
-function trainControl() {
-  const wrap = document.createElement("div");
-  wrap.className = "param param-train";
-  const head = document.createElement("div");
-  head.className = "param-head";
-  const label = document.createElement("label");
-  label.className = "param-label";
-  label.htmlFor = "trainEpisodes";
-  label.textContent = "Training";
-  const shown = document.createElement("span");
-  shown.className = "param-value";
-  shown.id = "trainState";
-  shown.textContent = S.trained ? `${S.trained} episodes` : "untrained";
-  head.append(label, shown);
-
-  const row = document.createElement("div");
-  row.className = "train-row";
-  const episodes = document.createElement("input");
-  episodes.type = "number";
-  episodes.id = "trainEpisodes";
-  episodes.min = "1";
-  episodes.max = String(trainCeiling());
-  episodes.step = "20";
-  episodes.value = String(Math.min(120, trainCeiling()));
-  const button = document.createElement("button");
-  button.type = "button";
-  button.id = "train";
-  button.className = "ghost";
-  button.textContent = "Train";
-  button.addEventListener("click", () => runTraining(button, episodes));
-  row.append(episodes, button);
-
-  const note = document.createElement("p");
-  note.className = "param-help";
-  note.id = "trainNote";
-  note.textContent =
-    "Runs learning episodes on other seeds, then rewinds this floor so you can watch the result.";
-
-  wrap.append(head, row, note);
-  return wrap;
-}
-
-async function runTraining(button, episodes) {
+// controller rather than an untrained one. This is what makes the difference
+// visible: it trains this session's own agent, then rewinds so the trained policy
+// can be watched on the same floor, and plots what the training run did.
+async function runTraining() {
+  const button = $("train");
+  const episodes = $("trainEpisodes");
   stopPlayback();
   clearNotice();
   // The field's max comes from the same ceiling, but a typed number ignores it
@@ -1522,21 +1686,23 @@ async function runTraining(button, episodes) {
   // and a step landing on top of it would report a run that no longer exists.
   const guard = newEpoch();
   S.busy = true;
+  S.training = true;
   syncTransport();
   button.disabled = true;
   button.textContent = "Training\u2026";
-  // Every node named below belongs to the settings panel, and renderParams()
-  // rebuilds that panel the moment the controller select changes -- which the
-  // operator can do while this POST is in flight. Reaching through
-  // $("trainState") directly threw a TypeError on the happy path, and the catch
-  // then threw a second, uncaught one, so a failed training reported nothing at
-  // all. setText tolerates the missing node; the error banner lives outside the
-  // panel and always survives it.
+  renderModelState();
+  // The panel is static markup now, so these nodes survive a controller change
+  // mid-flight -- but say plainly that the console is held, because the whole run
+  // happens inside one request and there is nothing to watch until it answers.
   const trimmed =
     count < asked
       ? ` ${asked} is more than one request may do at a ${specMaxTicks()} tick limit, so it was cut to ${count}.`
       : "";
-  setText("trainNote", `Running ${count} learning episodes.${trimmed} This takes a moment.`);
+  setText(
+    "trainNote",
+    `Running ${count} learning episodes.${trimmed} The console is held until they finish ` +
+      "\u2014 the curves appear here when they do.",
+  );
   try {
     const state = await withSession(guard, (id) =>
       api(`/api/session/${id}/train`, { method: "POST", body: { episodes: count } }),
@@ -1548,25 +1714,11 @@ async function runTraining(button, episodes) {
     const training = state.training || {};
     const curve = training.curve || [];
     const latency = training.latency_curve || [];
-    const slice = Math.max(1, Math.floor(curve.length / 5));
-    const early = mean(curve.slice(0, slice));
-    const late = mean(curve.slice(-slice));
-    const latencyEarly = mean(latency.slice(0, slice));
-    const latencyLate = mean(latency.slice(-slice));
     S.trained = (S.trained || 0) + count;
+    appendTrainCurve(curve, latency);
+    S.training = false;
     adoptSession(state);
-    // adoptSession leaves the settings panel alone, so update the chip in place
-    // rather than re-rendering and losing the summary written below.
-    setText("trainState", `${S.trained} episodes`);
-    const latencyNote =
-      latencyEarly > 0 && latencyLate > 0
-        ? ` Mean latency went ${latencyEarly.toFixed(1)} to ${latencyLate.toFixed(1)} ticks.`
-        : "";
-    setText(
-      "trainNote",
-      `Trained ${count} episodes: ${early.toFixed(1)} deliveries per episode at the start, ` +
-        `${late.toFixed(1)} by the end.${latencyNote} Press Play to watch the trained policy.`,
-    );
+    setText("trainNote", summariseTraining(count, curve, latency));
   } catch (err) {
     // A real server failure is worth saying out loud even if the panel it was
     // started from is gone, so the banner comes first and unconditionally.
@@ -1575,11 +1727,46 @@ async function runTraining(button, episodes) {
   } finally {
     button.disabled = false;
     button.textContent = "Train";
+    S.training = false;
+    renderModelState();
     if (!stale(guard)) {
       S.busy = false;
       syncTransport();
     }
   }
+}
+
+/** What the run did, in a sentence, for the reader who wants the number not the shape.
+ *
+ *  The comparison is first fifth against last fifth. Below five episodes those two
+ *  windows are the same episodes, and the sentence would read "3.0 at the start,
+ *  3.0 by the end" -- which says "learned nothing" about a run too short to tell.
+ *  Such a run gets its mean and no claim about a trend. */
+function summariseTraining(count, curve, latency) {
+  if (!curve.length) return `Trained ${count} episodes. Press Play to watch the policy.`;
+  const tail = " Press Play to watch it on this floor, or train it further.";
+  if (curve.length < 5) {
+    return (
+      `Trained ${count} episodes, ${mean(curve).toFixed(1)} deliveries each on average — ` +
+      `too few to show a trend, so train a few dozen more to see the curve move.${tail}`
+    );
+  }
+  const slice = Math.floor(curve.length / 5);
+  const early = mean(curve.slice(0, slice));
+  const late = mean(curve.slice(-slice));
+  // Zeros in the latency curve mark episodes that delivered nothing, so averaging
+  // them in would drag both ends toward a number no package ever took.
+  const delivering = (xs) => xs.filter((value) => value > 0);
+  const latencyEarly = mean(delivering(latency.slice(0, slice)));
+  const latencyLate = mean(delivering(latency.slice(-slice)));
+  const latencyNote =
+    latencyEarly > 0 && latencyLate > 0
+      ? ` Mean latency went ${latencyEarly.toFixed(1)} to ${latencyLate.toFixed(1)} ticks.`
+      : "";
+  return (
+    `Trained ${count} episodes: ${early.toFixed(1)} deliveries per episode over the first ` +
+    `${slice}, ${late.toFixed(1)} over the last ${slice}.${latencyNote}${tail}`
+  );
 }
 
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -1911,8 +2098,11 @@ async function openSession({ quiet = false } = {}) {
       closeSession(state.session);
       return;
     }
-    // A new session constructs a new agent, so any learned policy is gone.
+    // A new session constructs a new agent, so any learned policy is gone, and so
+    // is the curve that described it.
     S.trained = 0;
+    S.trainCurve = [];
+    setText("trainNote", "Not trained yet, so this controller is still moving at random. Press Train and the learning curve plots here, episode by episode.");
     adoptSession(state);
   } catch (err) {
     if (stale(guard)) return;
@@ -1948,6 +2138,9 @@ function adoptSession(state) {
   renderReadouts(state);
   renderFleet(state.bots);
   renderStatus();
+  // After S.state is assigned: the episode ceiling the training panel clamps to is
+  // read off this spec's max_ticks.
+  renderTraining();
   syncTransport();
   $("specNote").textContent =
     `${state.spec.bots} bots \u00b7 battery ${state.spec.battery_capacity} \u00b7 ` +
@@ -2323,7 +2516,7 @@ function watchPixelRatio() {
     () => {
       sheet.resize();
       chart.render();
-      for (const trend of trendCharts) trend.render();
+      for (const trend of [...trendCharts, ...trainCharts]) trend.render();
       buildKey();
       watchPixelRatio(); // that query can never match again; arm one for the new ratio
     },
@@ -2349,15 +2542,37 @@ function bindControls() {
   });
   $("seed").addEventListener("change", () => openSession());
   $("bench").addEventListener("click", runBenchmark);
+  $("train").addEventListener("click", runTraining);
+  // The chip is the shortest route from "this thing is untrained" to the control
+  // that fixes it, which is otherwise a scroll away.
+  $("modelState").addEventListener("click", () => {
+    const panel = $("training");
+    if (panel.hidden) return;
+    panel.scrollIntoView({ behavior: REDUCE.matches ? "auto" : "smooth", block: "center" });
+    // Disabled while a run is in flight, and focus() on a disabled button is a
+    // no-op: scrolling to a control that cannot be pressed is enough of a lie
+    // without also pretending the focus went somewhere.
+    const button = $("train");
+    if (!button.disabled) button.focus();
+  });
 
   window.addEventListener("keydown", (event) => {
     const target = event.target;
+    let onButton = false;
     if (target instanceof HTMLElement) {
       const tag = target.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || target.isContentEditable) return;
+      // Space is how a focused button is pressed, so the shortcut has to yield it:
+      // clicking the "untrained" chip -- whose whole job is to hand over the Train
+      // control -- and pressing Space started playback of the untrained policy
+      // instead of training it. Only Space, though. ArrowRight and R do nothing to
+      // a button, so exempting the whole element would cost the step and reset
+      // shortcuts for the rest of the run to anyone who reached a button by hand.
+      onButton = tag === "BUTTON";
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.code === "Space") {
+      if (onButton) return;
       event.preventDefault();
       togglePlayback();
     } else if (event.key === "ArrowRight") {
@@ -2392,6 +2607,7 @@ function bindControls() {
 async function boot() {
   buildReadouts();
   buildTrends();
+  buildTrainCharts();
   buildKey();
   bindControls();
   syncTransport();

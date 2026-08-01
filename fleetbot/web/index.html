@@ -28,6 +28,16 @@
       <span class="field-label">Controller</span>
       <select id="algorithm"></select>
     </label>
+    <!-- Whether the selected controller learns, and whether this one has, is the
+         first thing an operator needs and used to be nowhere on screen: three of
+         the four controllers are fixed policies, the fourth starts empty, and the
+         only hint either way was a chip at the bottom of a scrolling panel. It
+         sits beside the Controller select because that is the setting it
+         qualifies, and it doubles as the way to reach the training controls. -->
+    <div class="field">
+      <span class="field-label">Model</span>
+      <button id="modelState" type="button" class="chip" data-state="idle">&mdash;</button>
+    </div>
     <label class="field field-narrow">
       <span class="field-label">Seed</span>
       <input id="seed" type="number" min="0" max="999999" step="1" value="0" inputmode="numeric">
@@ -103,6 +113,43 @@
     </div>
   </section>
 </main>
+
+<!-- Only rendered for a controller that learns. Training used to be a row at the
+     foot of the Controller settings panel, below the knobs and off the bottom of a
+     336px rail: the one action that decides whether a learner delivers anything was
+     the hardest thing on the page to find, and its whole report was a sentence. The
+     charts below are the training run itself, plotted from the curve the train
+     endpoint has always returned and the console used to reduce to two numbers. -->
+<section id="training" class="panel training" aria-labelledby="trainingTitle" hidden>
+  <div class="training-head">
+    <div>
+      <h2 class="panel-title" id="trainingTitle">
+        Training
+        <span id="trainChip" class="panel-aside">untrained</span>
+      </h2>
+      <p class="note">
+        This controller learns, and an untrained one wanders: expect almost nothing
+        delivered until it has run some episodes. Learning happens on separate seeds,
+        so the floor you watch afterwards is not one it has memorised. The policy
+        belongs to this session &mdash; changing floor, controller, seed or any
+        setting starts a new one from scratch.
+      </p>
+    </div>
+    <div class="training-controls">
+      <label class="field field-narrow">
+        <span class="field-label">Episodes</span>
+        <input id="trainEpisodes" type="number" min="1" step="20" value="100" inputmode="numeric">
+      </label>
+      <button id="train" type="button" class="btn btn-primary">Train</button>
+    </div>
+  </div>
+
+  <p id="trainNote" class="empty">
+    Not trained yet, so this controller is still moving at random. Press Train and the
+    learning curve plots here, episode by episode.
+  </p>
+  <div id="trainGrid" class="trend-grid" hidden></div>
+</section>
 
 <section class="panel trends" aria-labelledby="trendsTitle">
   <div class="trends-head">
