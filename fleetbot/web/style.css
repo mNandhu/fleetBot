@@ -850,6 +850,40 @@ input[type="range"]::-moz-range-thumb {
   color: var(--hazard);
 }
 
+/* -- live run trends -------------------------------------------------------- */
+
+.trends {
+  padding: var(--s4) var(--s5) var(--s5);
+}
+
+.trends-head .panel-title {
+  margin-bottom: var(--s2);
+}
+
+/* The four charts are peers, so they wrap into whatever columns fit rather than
+   claiming a fixed count: at 280px a chart still has room for a y-axis label,
+   four gridlines and a legend, and below that the grid drops to one column on
+   its own without a breakpoint. */
+.trend-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--s4) var(--s5);
+}
+
+/* Stated, not derived: the canvas is absolutely sized off this box, and nothing
+   else in the grid row would give it a height. */
+.trend-wrap {
+  position: relative;
+  height: 172px;
+  min-width: 0;
+}
+
+.trend-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /* -- comparison ------------------------------------------------------------- */
 
 .compare {

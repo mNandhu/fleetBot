@@ -149,6 +149,11 @@ const S = {
   logRows: 0,
   bench: null,
   benchSort: { key: "delivered", dir: -1 },
+  // Trend samples for the live episode, one per request that advanced the world.
+  // Client-side only: the step reply carries every number these curves plot.
+  history: [],
+  // Highest value each plotted key has reached this episode. See pushSample.
+  peaks: {},
   // Episodes of learning the live agent has accumulated. A new session builds a
   // fresh agent, so this resets with it.
   trained: 0,
@@ -896,6 +901,358 @@ function seriesPeak(series, initial = 0) {
   return peak;
 }
 
+/** Rounded-up axis top that also works below 1.
+ *
+ *  niceCeil's smallest step is 1, which is right for package counts and useless
+ *  for a throughput of 0.03 -- every rate curve would be pinned to the floor of a
+ *  0..1 axis. Above 5 it defers to niceCeil so the two charts that share a scale
+ *  idiom keep agreeing; below it, the top is the first 1/2/2.5/5 of the value's
+ *  own magnitude. */
+function niceMax(value) {
+  if (!(value > 0)) return 1;
+  if (value >= 5) return niceCeil(value);
+  const mag = 10 ** Math.floor(Math.log10(value));
+  for (const step of [1, 2, 2.5, 5]) if (value <= step * mag) return step * mag;
+  return 10 * mag;
+}
+
+/** Enough decimals to tell two gridlines apart, and no more.
+ *
+ *  Precision comes from the *step* between gridlines, not the axis top: those
+ *  differ by the number of steps, and taking it from the top rounded a gridline
+ *  at 7.5 to "8" on any axis topping out at 30. A label naming a height the line
+ *  is not drawn at is worse than a noisy one. Whole values still print whole, so
+ *  a count axis reads 0/15/30 rather than 0.0/15.0/30.0. */
+function axisLabel(value, step) {
+  if (Number.isInteger(value)) return String(value);
+  if (step >= 1) return value.toFixed(1);
+  if (step >= 0.1) return value.toFixed(2);
+  if (step >= 0.01) return value.toFixed(3);
+  return value.toFixed(4);
+}
+
+// -- live run trends ----------------------------------------------------------
+// The comparison chart above answers "which controller", these answer "what is
+// this run doing right now". Nothing extra comes off the wire for them: every
+// point is read out of the state the step reply already carries, so the panel
+// costs one array push per request.
+
+const HISTORY_CAP = 400;
+const RATE_WINDOW = 20; // ticks of look-back behind the recent-throughput series
+
+const TRENDS = [
+  {
+    title: "Queue",
+    aside: "packages",
+    axis: "PACKAGES",
+    series: [
+      { key: "delivered", label: "Delivered", color: P.charge },
+      { key: "pending", label: "Waiting", color: P.hazard },
+      { key: "transit", label: "In transit", color: P.signal },
+    ],
+  },
+  {
+    title: "Throughput",
+    aside: "deliveries per tick",
+    axis: "PER TICK",
+    digits: 3,
+    series: [
+      { key: "throughput", label: "Whole run", color: P.charge },
+      { key: "recent", label: `Last ${RATE_WINDOW} ticks`, color: P.hazard },
+    ],
+  },
+  {
+    title: "Fleet battery",
+    aside: "percent of capacity",
+    axis: "CHARGE %",
+    digits: 0,
+    yMax: 100,
+    series: [
+      { key: "battery", label: "Fleet mean", color: P.charge },
+      { key: "batteryMin", label: "Flattest bot", color: P.signal },
+    ],
+  },
+  {
+    title: "Friction",
+    aside: "running totals",
+    axis: "EVENTS",
+    series: [
+      { key: "conflicts", label: "Conflicts", color: P.hazard },
+      { key: "bumps", label: "Wall bumps", color: P.chalkDim },
+      { key: "stranded", label: "Stranded", color: P.signal },
+    ],
+  },
+];
+
+class TrendChart {
+  /** One small time series over the live episode, in the CurveChart idiom.
+   *
+   *  Builds its own figure so a new chart is a TRENDS entry and nothing else --
+   *  no markup to keep in step with the spec. */
+  constructor(spec, host) {
+    this.spec = spec;
+    this.samples = [];
+
+    const figure = document.createElement("figure");
+    figure.className = "curve-figure";
+    const caption = document.createElement("figcaption");
+    caption.className = "curve-title";
+    const name = document.createElement("span");
+    name.textContent = spec.title;
+    const aside = document.createElement("span");
+    aside.className = "panel-aside";
+    aside.textContent = spec.aside;
+    caption.append(name, aside);
+
+    this.wrap = document.createElement("div");
+    this.wrap.className = "trend-wrap";
+    this.canvas = document.createElement("canvas");
+    this.wrap.append(this.canvas);
+
+    const legend = document.createElement("ul");
+    legend.className = "legend";
+    // The legend doubles as the readout: on a 170px chart the latest value is
+    // easier to read here than off the curve.
+    this.values = spec.series.map((series) => {
+      const li = document.createElement("li");
+      const swatch = document.createElement("span");
+      swatch.className = "swatch";
+      swatch.style.background = solid(series.color);
+      const label = document.createElement("b");
+      label.textContent = series.label;
+      const value = document.createElement("span");
+      value.textContent = "—";
+      li.append(swatch, label, value);
+      legend.append(li);
+      return value;
+    });
+
+    figure.append(caption, this.wrap, legend);
+    host.append(figure);
+    this.ctx = this.canvas.getContext("2d");
+    new ResizeObserver(() => this.render()).observe(this.wrap);
+  }
+
+  setSamples(samples) {
+    this.samples = samples;
+    this.render();
+  }
+
+  render() {
+    const spec = this.spec;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(160, Math.round(this.wrap.clientWidth));
+    const h = Math.max(120, Math.round(this.wrap.clientHeight));
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    const ctx = this.ctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = rgba(P.ink, 0.4);
+    ctx.fillRect(0, 0, w, h);
+    const hair = 1 / dpr;
+    ctx.lineWidth = hair;
+    ctx.strokeStyle = rgba(P.chalkDim, 0.35);
+    ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+
+    const samples = this.samples;
+    const latest = samples[samples.length - 1];
+    const digits = spec.digits ?? 0;
+    this.values.forEach((node, index) => {
+      node.textContent = latest ? fixed(latest[spec.series[index].key], digits) : "—";
+    });
+    // One sample is a position, not a trend. Leave the frame empty rather than
+    // draw a dot the eye reads as a flat line at zero.
+    if (samples.length < 2) return;
+
+    const pad = { l: 40, r: 10, t: 10, b: 20 };
+    const pw = w - pad.l - pad.r;
+    const ph = h - pad.t - pad.b;
+    const maxTick = Math.max(1, latest.tick);
+    // The peak comes from S.peaks, not from the buffer: decimate() can drop the
+    // sample that held it, and `pending` and the recent rate both fall as well as
+    // rise, so a peak read off the buffer would let the axis top shrink mid-run
+    // and the curve jump upward under it without a number having changed.
+    let peak = 0;
+    for (const series of spec.series) peak = Math.max(peak, S.peaks[series.key] || 0);
+    const yMax = spec.yMax ?? niceMax(peak);
+    const xOf = (tick) => pad.l + (tick / maxTick) * pw;
+    const yOf = (value) => pad.t + ph - (Math.min(value, yMax) / yMax) * ph;
+
+    ctx.font = '9px "IBM Plex Mono", monospace';
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "right";
+    const ySteps = 4;
+    for (let i = 0; i <= ySteps; i += 1) {
+      const value = (yMax / ySteps) * i;
+      const y = yOf(value);
+      ctx.strokeStyle = rgba(P.chalk, i === 0 ? 0.28 : 0.1);
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(w - pad.r, y);
+      ctx.stroke();
+      ctx.fillStyle = rgba(P.chalkDim, 0.9);
+      ctx.fillText(axisLabel(value, yMax / ySteps), pad.l - 6, y);
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (let i = 0; i <= 4; i += 1) {
+      const tick = Math.round((maxTick / 4) * i);
+      const x = xOf(tick);
+      ctx.strokeStyle = rgba(P.chalk, i === 0 ? 0.28 : 0.08);
+      ctx.beginPath();
+      ctx.moveTo(x, pad.t);
+      ctx.lineTo(x, pad.t + ph);
+      ctx.stroke();
+      ctx.fillStyle = rgba(P.chalkDim, 0.9);
+      ctx.fillText(String(tick), x, pad.t + ph + 5);
+    }
+    ctx.fillStyle = rgba(P.chalkDim, 0.9);
+    ctx.font = '9px "Saira Condensed", "Arial Narrow", sans-serif';
+    ctx.textAlign = "right";
+    ctx.textBaseline = "top";
+    ctx.fillText(letterspace("TICK"), w - pad.r, pad.t + ph + 5);
+    ctx.save();
+    ctx.translate(11, pad.t + ph / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(letterspace(spec.axis), 0, 0);
+    ctx.restore();
+
+    // Dashes as well as colour, so the series stay separable without it.
+    spec.series.forEach((series, index) => {
+      ctx.strokeStyle = solid(series.color);
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash(index === 0 ? [] : [6, 3 + index]);
+      ctx.beginPath();
+      samples.forEach((sample, i) => {
+        const x = xOf(sample.tick);
+        const y = yOf(sample[series.key]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+  }
+}
+
+const trendCharts = [];
+
+/** Every key any chart plots, so peaks are tracked once rather than per chart. */
+const PLOT_KEYS = [...new Set(TRENDS.flatMap((spec) => spec.series.map((series) => series.key)))];
+
+function buildTrends() {
+  const host = $("trendGrid");
+  host.replaceChildren();
+  trendCharts.length = 0;
+  for (const spec of TRENDS) trendCharts.push(new TrendChart(spec, host));
+}
+
+/** One point on every curve, read out of a state the console already holds. */
+function sampleState(state) {
+  const charges = (state.bots || []).map((bot) => bot.charge);
+  return {
+    tick: state.tick,
+    delivered: state.metrics.delivered,
+    pending: state.pending,
+    transit: state.in_transit,
+    throughput: state.metrics.throughput,
+    recent: state.metrics.throughput, // replaced below once there is a look-back
+    battery: charges.length ? mean(charges) * 100 : 0,
+    batteryMin: charges.length ? Math.min(...charges) * 100 : 0,
+    conflicts: state.metrics.conflicts,
+    bumps: state.metrics.bumps,
+    stranded: state.metrics.stranded,
+  };
+}
+
+/** Halve the buffer, keeping the ends.
+ *
+ *  A run reaches max_ticks and the console samples once per request, so a long
+ *  playback would otherwise grow this without bound and hand every chart tens of
+ *  thousands of points to draw at 190ms intervals. Dropping every second sample
+ *  doubles the effective stride and leaves the shape of the whole run intact,
+ *  which is what a trend is for; the alternative -- a sliding window -- would
+ *  quietly amputate the start of the episode instead. */
+function decimate(history) {
+  const kept = [];
+  for (let i = 0; i < history.length; i += 2) kept.push(history[i]);
+  const last = history[history.length - 1];
+  if (kept[kept.length - 1] !== last) kept.push(last);
+  history.length = 0;
+  for (const sample of kept) history.push(sample);
+}
+
+function pushSample(state) {
+  const history = S.history;
+  const sample = sampleState(state);
+  const previous = history[history.length - 1];
+  // A step that advanced nothing -- a finished episode, a rejected request -- is
+  // the same tick again, not a new point, so it replaces rather than appends and
+  // inherits the rate that was measured for that tick.
+  const repeat = Boolean(previous) && previous.tick === sample.tick;
+  if (repeat) {
+    sample.recent = previous.recent;
+  } else {
+    // Cumulative throughput flattens out and stops saying what the fleet is doing
+    // *now*, so the second series is the rate over the last RATE_WINDOW ticks.
+    let anchor = null;
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      anchor = history[i];
+      if (sample.tick - anchor.tick >= RATE_WINDOW) break;
+    }
+    const span = anchor ? sample.tick - anchor.tick : 0;
+    if (span > 0) sample.recent = (sample.delivered - anchor.delivered) / span;
+  }
+  // After `recent` is final, before any decimation: this is the only place that
+  // sees every sample, so it is the only place the axis tops can be honest.
+  for (const key of PLOT_KEYS) {
+    if (sample[key] > (S.peaks[key] || 0)) S.peaks[key] = sample[key];
+  }
+  if (repeat) {
+    history[history.length - 1] = sample;
+    return;
+  }
+  history.push(sample);
+  if (history.length > HISTORY_CAP) decimate(history);
+}
+
+/** Start the curves over on the episode `state` opens. */
+function resetHistory(state) {
+  S.history = [];
+  S.peaks = {};
+  pushSample(state);
+  renderTrends();
+}
+
+let trendFrame = 0;
+
+/** Redraw the trends at most once a frame.
+ *
+ *  Playback calls this every 190ms and a resize can call it far faster; four
+ *  canvases per call is cheap but not free, and coalescing costs one flag. */
+function renderTrends() {
+  if (trendFrame) return;
+  trendFrame = requestAnimationFrame(() => {
+    trendFrame = 0;
+    const ready = S.history.length >= 2;
+    const grid = $("trendGrid");
+    // Unhide before measuring: a `hidden` wrapper has no box, so every canvas
+    // would size its backing store to the 160px floor and paint at the wrong
+    // resolution. Reading clientWidth below forces the layout that makes the new
+    // box real, and the second pass on the next frame is the belt to that
+    // braces: it costs one frame once per episode and removes the assumption.
+    const revealed = ready && grid.hidden;
+    grid.hidden = !ready;
+    $("trendEmpty").hidden = ready;
+    if (!ready) return;
+    for (const chart of trendCharts) chart.setSamples(S.history);
+    if (revealed) requestAnimationFrame(() => renderTrends());
+  });
+}
+
 // -- readouts -----------------------------------------------------------------
 
 const READOUTS = [
@@ -1585,6 +1942,9 @@ function adoptSession(state) {
   sheet.setLayout(state.layout);
   sheet.setFleet(state.bots, state.packages, { snap: true });
   clearLog();
+  // Every caller of this -- open, reset, train -- hands back an episode at tick
+  // 0, so the previous run's curves describe a world that no longer exists.
+  resetHistory(state);
   renderReadouts(state);
   renderFleet(state.bots);
   renderStatus();
@@ -1615,6 +1975,10 @@ async function stepTicks(ticks) {
     S.state = { ...S.state, ...payload };
     sheet.setFleet(S.state.bots, S.state.packages, { snap: payload.advanced > 1 });
     appendEvents(events);
+    // After the stale guard, never before: a dropped reply belongs to an episode
+    // these curves are not plotting.
+    pushSample(S.state);
+    renderTrends();
     renderReadouts(S.state);
     renderFleet(S.state.bots);
     renderStatus();
@@ -1959,6 +2323,7 @@ function watchPixelRatio() {
     () => {
       sheet.resize();
       chart.render();
+      for (const trend of trendCharts) trend.render();
       buildKey();
       watchPixelRatio(); // that query can never match again; arm one for the new ratio
     },
@@ -2026,6 +2391,7 @@ function bindControls() {
 
 async function boot() {
   buildReadouts();
+  buildTrends();
   buildKey();
   bindControls();
   syncTransport();

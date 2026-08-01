@@ -104,6 +104,19 @@
   </section>
 </main>
 
+<section class="panel trends" aria-labelledby="trendsTitle">
+  <div class="trends-head">
+    <h2 class="panel-title" id="trendsTitle">Run trends</h2>
+    <p class="note">
+      Plotted from the live episode as it runs. One point per request, so a single Step is one
+      point and &ldquo;+10 ticks&rdquo; is one point spanning ten &mdash; the axis is the tick
+      number, not the sample count. Reset or any setup change starts the curves over.
+    </p>
+  </div>
+  <p id="trendEmpty" class="empty">Nothing plotted yet. Press Play or Step and the queue, throughput, battery and friction curves fill in as the fleet works.</p>
+  <div id="trendGrid" class="trend-grid" hidden></div>
+</section>
+
 <section class="panel compare" aria-labelledby="compareTitle">
   <div class="compare-head">
     <div>
